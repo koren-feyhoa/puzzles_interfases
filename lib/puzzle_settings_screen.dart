@@ -33,6 +33,7 @@ class PuzzleSettingsScreen extends StatefulWidget {
 class _PuzzleSettingsScreenState extends State<PuzzleSettingsScreen> {
   static const _pieceCounts = [24, 32, 64, 128, 256];
   static const _sliderGray = Color(0xFF6C7373);
+  static const _sliderTrack = Color(0x2E000000);
   static const _headingStyle = TextStyle(
     color: Color(0xFF134697),
     fontFamily: 'Advaken Sans',
@@ -172,10 +173,11 @@ class _PuzzleSettingsScreenState extends State<PuzzleSettingsScreen> {
             SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackGap: 0,
-                disabledActiveTrackColor: _sliderGray,
-                disabledInactiveTrackColor: _sliderGray,
-                activeTickMarkColor: _sliderGray,
-                inactiveTickMarkColor: _sliderGray,
+                disabledActiveTrackColor: _sliderTrack,
+                disabledInactiveTrackColor: _sliderTrack,
+                thumbShape: SliderComponentShape.noThumb,
+                overlayShape: SliderComponentShape.noOverlay,
+                tickMarkShape: SliderTickMarkShape.noTickMark,
               ),
               child: Slider(
                 min: 0,
@@ -184,9 +186,8 @@ class _PuzzleSettingsScreenState extends State<PuzzleSettingsScreen> {
                 value: _pieceCountIndex.toDouble(),
                 semanticFormatterCallback: (value) =>
                     'Деталей: ${_availableCounts[value.round()]}',
-                activeColor: _sliderGray,
-                inactiveColor: _sliderGray,
-                thumbColor: Colors.white,
+                activeColor: _sliderTrack,
+                inactiveColor: _sliderTrack,
                 onChanged: widget.archivedAssembly != null ? null : (value) {
                   setState(() => _pieceCountIndex = value.round());
                 },

@@ -6,6 +6,42 @@ import 'package:image_picker/image_picker.dart';
 import 'package:puzzles/game_data.dart';
 
 void main() {
+  test('Ignores partial writes and restores the previous committed state', () async {
+    final directory = await Directory.systemTemp.createTemp();
+    addTearDown(() => directory.delete(recursive: true));
+    final now = DateTime.utc(2026, 12, 1);
+    final first = GameDataRepository(directory: () async => directory, clock: () => now);
+    final second = GameDataRepository(directory: () async => directory, clock: () => now);
+    final photo = XFile('maket/сердце.png');
+    final primary = File('${directory.path}/game_data.json');
+    final backup = File('${primary.path}.bak');
+
+    await Future.wait([
+      first.startPhotoAssembly(photo, 24),
+      second.startPhotoAssembly(photo, 32),
+    ]);
+    final committed = await primary.readAsString();
+    final previous = await backup.readAsString();
+    await File('${primary.path}.tmp').writeAsString('{"schemaVersion":');
+    await File('${backup.path}.tmp').writeAsString('{"schemaVersion":');
+    expect((await second.load()).lives, 3);
+    expect(await primary.readAsString(), committed);
+
+    await primary.writeAsString('{"schemaVersion":1,"lives":null}');
+    final recovered = await second.load();
+    expect(recovered.lives, 4);
+    expect(recovered.archive.single.pieceCount, 24);
+    expect(await recovered.archive.single.photo.exists(), isTrue);
+    expect(await primary.readAsString(), previous);
+    expect(await backup.readAsString(), previous);
+
+    await primary.writeAsString('{');
+    await backup.writeAsString('{');
+    await expectLater(first.load(), throwsFormatException);
+    expect(await primary.readAsString(), '{');
+    expect(await backup.readAsString(), '{');
+  });
+
   test('Persists progress and restores lives across repository instances', () async {
     final directory = await Directory.systemTemp.createTemp();
     addTearDown(() => directory.delete(recursive: true));

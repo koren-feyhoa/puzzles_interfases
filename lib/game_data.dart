@@ -87,6 +87,10 @@ class NoLivesException implements Exception {
   const NoLivesException();
 }
 
+class _UnsupportedGameDataVersion implements Exception {
+  const _UnsupportedGameDataVersion();
+}
+
 class GameDataRepository {
   GameDataRepository({Future<Directory> Function()? directory, DateTime Function()? clock})
     : _directory = directory ?? getApplicationSupportDirectory,
@@ -99,50 +103,60 @@ class GameDataRepository {
   final Future<Directory> Function() _directory;
   final DateTime Function() _clock;
   final Random _random = Random.secure();
-  Future<void> _pending = Future.value();
+  static Future<void> _pending = Future.value();
 
   Future<T> _run<T>(Future<T> Function(File file, _Json json, DateTime now) operation) {
     final result = _pending.then((_) async {
       final directory = await _directory();
       await directory.create(recursive: true);
       final file = File('${directory.path}/game_data.json');
-      final exists = await file.exists();
-      final json = exists ? jsonDecode(await file.readAsString()) as _Json : _initialData();
-      if (json['schemaVersion'] != _schemaVersion) {
-        throw const FormatException('Unsupported game_data.json schema version');
-      }
+      final json = await _readOrRecover(file);
       final now = _clock().toUtc();
-      if (_restoreLives(json, now) || !exists) await _write(file, json);
+      if (_restoreLives(json, now)) await _write(file, json);
       return operation(file, json, now);
     });
     _pending = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;
   }
 
-  Future<GameData> load() => _run((file, json, _) async {
+  Future<GameData> load() =>
+      _run((file, json, _) async => _decodeState(file, json));
+
+  static GameData _decodeState(File file, _Json json) {
     final lives = json['lives'] as _Json;
+    final current = lives['current'] as int;
+    final maximum = lives['max'] as int;
+    final nextRefillAt = _date(lives['nextRefillAt']);
+    final defaultPieceCount = (json['settings'] as _Json)['defaultPieceCount'] as int;
+    if (maximum <= 0 || current < 0 || current > maximum ||
+        (current < maximum && nextRefillAt == null) || defaultPieceCount <= 0) {
+      throw const FormatException('Invalid game settings or lives');
+    }
     final images = {
       for (final image in (json['images'] as List).cast<_Json>())
-        image['id']: image['path'],
+        image['id'] as String: image['path'] as String,
     };
     final archive = [
       for (final assembly in (json['assemblies'] as List).cast<_Json>())
         ArchiveEntry._(
           assembly,
-          File('${file.parent.path}/${images[assembly['imageId']]}'),
+          File('${file.parent.path}/${images[assembly['imageId'] as String]!}'),
         ),
     ]..sort((a, b) {
       final order = b.updatedAt.compareTo(a.updatedAt);
       return order == 0 ? b.id.compareTo(a.id) : order;
     });
+    if (archive.any((entry) => entry.pieceCount <= 0)) {
+      throw const FormatException('Invalid piece count');
+    }
     return GameData(
-      lives: lives['current'] as int,
-      maxLives: lives['max'] as int,
-      nextRefillAt: _date(lives['nextRefillAt']),
-      defaultPieceCount: (json['settings'] as _Json)['defaultPieceCount'] as int,
+      lives: current,
+      maxLives: maximum,
+      nextRefillAt: nextRefillAt,
+      defaultPieceCount: defaultPieceCount,
       archive: List.unmodifiable(archive),
     );
-  });
+  }
 
   Future<void> startPhotoAssembly(XFile photo, int pieceCount) {
     if (pieceCount <= 0) throw ArgumentError.value(pieceCount, 'pieceCount');
@@ -157,6 +171,12 @@ class GameDataRepository {
       await saved.parent.create(recursive: true);
       try {
         await photo.saveTo(saved.path);
+        final imageFile = await saved.open(mode: FileMode.append);
+        try {
+          await imageFile.flush();
+        } finally {
+          await imageFile.close();
+        }
         (json['images'] as List).add({
           'id': imageId, 'source': 'userPhoto', 'path': relativePath,
         });
@@ -214,7 +234,11 @@ class GameDataRepository {
 
   static _Json _initialData() => {
     'schemaVersion': _schemaVersion,
-    'lives': {'current': _maxLives, 'max': _maxLives, 'nextRefillAt': null},
+    'lives': <String, dynamic>{
+      'current': _maxLives,
+      'max': _maxLives,
+      'nextRefillAt': null,
+    },
     'settings': {'defaultPieceCount': 24},
     'images': <_Json>[],
     'assemblies': <_Json>[],
@@ -238,8 +262,64 @@ class GameDataRepository {
   }
 
   static Future<void> _write(File file, _Json json) async {
+    final previous = await _readText(file);
+    _decodeDocument(file, previous);
+    final next = _encode(json);
+    _decodeDocument(file, next);
+    // Keep the last committed version before replacing the primary file.
+    await _replace(_backup(file), previous);
+    await _replace(file, next);
+  }
+
+  static File _backup(File file) => File('${file.path}.bak');
+
+  static String _encode(_Json json) =>
+      const JsonEncoder.withIndent('  ').convert(json);
+
+  static _Json _decodeDocument(File file, String contents) {
+    try {
+      final json = jsonDecode(contents) as _Json;
+      final version = json['schemaVersion'] as int;
+      if (version != _schemaVersion) throw const _UnsupportedGameDataVersion();
+      _decodeState(file, json);
+      return json;
+    } on TypeError {
+      throw const FormatException('Invalid game data structure');
+    }
+  }
+
+  static Future<_Json> _readOrRecover(File file) async {
+    final backup = _backup(file);
+    if (await file.exists()) {
+      try {
+        final contents = await _readText(file);
+        final json = _decodeDocument(file, contents);
+        if (!await backup.exists()) await _replace(backup, contents);
+        return json;
+      } on FormatException {
+        // Keep the damaged primary in place until the backup is validated.
+        if (!await backup.exists()) rethrow;
+      }
+    } else if (!await backup.exists()) {
+      final initial = _initialData();
+      final contents = _encode(initial);
+      await _replace(backup, contents);
+      await _replace(file, contents);
+      return initial;
+    }
+
+    final contents = await _readText(backup);
+    final restored = _decodeDocument(backup, contents);
+    await _replace(file, contents);
+    return restored;
+  }
+
+  static Future<String> _readText(File file) async =>
+      utf8.decode(await file.readAsBytes());
+
+  static Future<void> _replace(File file, String contents) async {
     final temporary = File('${file.path}.tmp');
-    await temporary.writeAsString(const JsonEncoder.withIndent('  ').convert(json), flush: true);
+    await temporary.writeAsString(contents, flush: true);
     await temporary.rename(file.path);
   }
 }
