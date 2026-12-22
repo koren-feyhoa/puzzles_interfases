@@ -87,6 +87,8 @@ class NoLivesException implements Exception {
   const NoLivesException();
 }
 
+enum PuzzleImageSource { userPhoto, catApi }
+
 class _UnsupportedGameDataVersion implements Exception {
   const _UnsupportedGameDataVersion();
 }
@@ -158,7 +160,11 @@ class GameDataRepository {
     );
   }
 
-  Future<void> startPhotoAssembly(XFile photo, int pieceCount) {
+  Future<void> startPhotoAssembly(
+    XFile photo,
+    int pieceCount, {
+    PuzzleImageSource source = PuzzleImageSource.userPhoto,
+  }) {
     if (pieceCount <= 0) throw ArgumentError.value(pieceCount, 'pieceCount');
     return _run((file, json, now) async {
       final lives = json['lives'] as _Json;
@@ -178,7 +184,7 @@ class GameDataRepository {
           await imageFile.close();
         }
         (json['images'] as List).add({
-          'id': imageId, 'source': 'userPhoto', 'path': relativePath,
+          'id': imageId, 'source': source.name, 'path': relativePath,
         });
         (json['assemblies'] as List).add({
           'id': 'assembly:$id',

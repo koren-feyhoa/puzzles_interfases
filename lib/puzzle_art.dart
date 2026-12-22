@@ -2,6 +2,13 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 const puzzleBackground = Color(0xFFFDF1E7);
+const puzzleScreenWidth = 384.0;
+const puzzleScreenHorizontalPadding = 20.0;
+const puzzleHeaderTopPadding = 24.0;
+const puzzleHeaderCompactTopPadding = 8.0;
+
+bool isCompactPuzzleScreen(double height) => height < 480;
+
 enum PuzzlePalette {
   purple(Color(0xFFD4D3FF), Color(0xFF9997FF)),
   mint(Color(0xFFA4EBD6), Color(0xFF48D5A8)),
@@ -17,10 +24,16 @@ enum PuzzlePalette {
 const _homeMockup = 'maket/Экран - _Главное окно_.png';
 
 class PuzzleHeader extends StatelessWidget {
-  const PuzzleHeader({super.key, required this.leading, this.lives = 5});
+  const PuzzleHeader({
+    super.key,
+    required this.leading,
+    this.lives = 5,
+    this.compact = false,
+  });
 
   final Widget leading;
   final int lives;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +44,7 @@ class PuzzleHeader extends StatelessWidget {
         Flexible(
           child: Semantics(
             label: 'Пазлы',
-            child: const PuzzleLogo(width: 170),
+            child: PuzzleLogo(width: compact ? 75 : 170),
           ),
         ),
         Semantics(

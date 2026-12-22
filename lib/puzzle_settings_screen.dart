@@ -95,19 +95,21 @@ class _PuzzleSettingsScreenState extends State<PuzzleSettingsScreen> {
     return Scaffold(
       backgroundColor: puzzleBackground,
       body: SafeArea(
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: SizedBox(
-            width: 384,
+            width: puzzleScreenWidth,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final compact = constraints.maxHeight < 480;
+                final compact = isCompactPuzzleScreen(constraints.maxHeight);
                 return Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: compact ? 8 : 24,
+                    horizontal: puzzleScreenHorizontalPadding,
+                    vertical: compact
+                        ? puzzleHeaderCompactTopPadding
+                        : puzzleHeaderTopPadding,
                   ),
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       ConstrainedBox(
@@ -115,6 +117,7 @@ class _PuzzleSettingsScreenState extends State<PuzzleSettingsScreen> {
                           maxHeight: compact ? 56 : 126,
                         ),
                         child: PuzzleHeader(
+                          compact: compact,
                           lives: widget.lives,
                           leading: IconButton(
                             tooltip: 'Домой',

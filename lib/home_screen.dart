@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'cat_photo_service.dart';
 import 'game_data.dart';
 import 'puzzle_art.dart';
 import 'puzzle_settings_screen.dart';
@@ -21,6 +23,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _repository = GameDataRepository.instance;
   bool _isPickingPhoto = false;
+  bool _isLoadingCat = false;
   GameData? _data;
   Timer? _refillTimer;
   bool _loadFailed = false;
@@ -61,7 +64,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _openSettings(XFile photo) async {
+  Future<void> _openSettings(
+    XFile photo, {
+    PuzzleImageSource source = PuzzleImageSource.userPhoto,
+  }) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => PuzzleSettingsScreen(
@@ -70,11 +76,38 @@ class _HomeScreenState extends State<HomeScreen> {
           defaultPieceCount: _data?.defaultPieceCount ?? 24,
           onStart: kIsWeb
               ? null
-              : (pieceCount) => _repository.startPhotoAssembly(photo, pieceCount),
+              : (pieceCount) =>
+                  _repository.startPhotoAssembly(photo, pieceCount, source: source),
         ),
       ),
     );
     if (mounted && !kIsWeb) await _refresh();
+  }
+
+  Future<void> _loadCat() async {
+    if (_isLoadingCat) return;
+    setState(() => _isLoadingCat = true);
+    File? photo;
+    try {
+      photo = await CatPhotoService().fetchRandomPhoto();
+      if (!mounted) return;
+      await _openSettings(XFile(photo.path), source: PuzzleImageSource.catApi);
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Не удалось загрузить котика. Попробуйте ещё раз.')),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoadingCat = false);
+      if (photo != null) {
+        try {
+          await photo.delete();
+          await photo.parent.delete();
+        } on FileSystemException {
+          // Temporary files can already have been removed by the system.
+        }
+      }
+    }
   }
 
   Future<void> _pickPhoto() async {
@@ -149,13 +182,24 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: puzzleBackground,
       body: SafeArea(
-        child: Center(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = isCompactPuzzleScreen(constraints.maxHeight);
+            return Center(
           child: SizedBox(
-            width: 376,
+            width: puzzleScreenWidth,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+              padding: EdgeInsets.fromLTRB(
+                puzzleScreenHorizontalPadding,
+                compact
+                    ? puzzleHeaderCompactTopPadding
+                    : puzzleHeaderTopPadding,
+                puzzleScreenHorizontalPadding,
+                24,
+              ),
               children: [
                 PuzzleHeader(
+                  compact: compact,
                   lives: _data?.lives ?? 5,
                   leading: IconButton(
                     tooltip: 'Правила игры',
@@ -200,8 +244,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(height: 6),
                         _PuzzleButton(
                           color: PuzzlePalette.mint.button,
-                          label: 'Собрать пазл с котиком',
-                          onPressed: _showUnavailable,
+                          label: _isLoadingCat ? 'Загружаем котика…' : 'Собрать пазл с котиком',
+                          onPressed: kIsWeb || _isLoadingCat ? null : _loadCat,
                         ),
                       ],
                     ),
@@ -245,6 +289,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
+            );
+          },
         ),
       ),
     );
@@ -306,27 +352,13 @@ class _Archive extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         if (entries case final archive? when archive.isNotEmpty)
-          LayoutBuilder(
-            builder: (context, constraints) => Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final (index, entry) in archive.indexed)
-                  SizedBox(
-                    width: (constraints.maxWidth - 10) / 2,
-                    child: _ArchiveTile(
-                      entry: entry,
-                      palette: PuzzlePalette.values[index % PuzzlePalette.values.length],
-                      onTap: entry.completed
-                          ? null
-                          : () => onOpen(
-                              entry,
-                              PuzzlePalette.values[index % PuzzlePalette.values.length],
-                            ),
-                    ),
-                  ),
-              ],
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _archiveColumn(archive, 0)),
+              const SizedBox(width: 10),
+              Expanded(child: _archiveColumn(archive, 1)),
+            ],
           )
         else
           DecoratedBox(
@@ -344,6 +376,25 @@ class _Archive extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _archiveColumn(List<ArchiveEntry> entries, int firstIndex) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        for (var index = firstIndex; index < entries.length; index += 2)
+          _tile(entries[index], PuzzlePalette.values[index % PuzzlePalette.values.length]),
+      ],
+    );
+  }
+
+  Widget _tile(ArchiveEntry entry, PuzzlePalette palette) {
+    return _ArchiveTile(
+      entry: entry,
+      palette: palette,
+      onTap: entry.completed ? null : () => onOpen(entry, palette),
     );
   }
 }
