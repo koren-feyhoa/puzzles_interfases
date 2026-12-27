@@ -160,7 +160,7 @@ class GameDataRepository {
     );
   }
 
-  Future<void> startPhotoAssembly(
+  Future<ArchiveEntry> startPhotoAssembly(
     XFile photo,
     int pieceCount, {
     PuzzleImageSource source = PuzzleImageSource.userPhoto,
@@ -201,6 +201,9 @@ class GameDataRepository {
         lives['nextRefillAt'] ??= now.add(_refillInterval).toIso8601String();
         (json['settings'] as _Json)['defaultPieceCount'] = pieceCount;
         await _write(file, json);
+        return _decodeState(file, json).archive.firstWhere(
+          (entry) => entry.id == 'assembly:$id',
+        );
       } catch (_) {
         if (await saved.exists()) await saved.delete();
         rethrow;

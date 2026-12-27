@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'game_data.dart';
 import 'puzzle_art.dart';
+import 'puzzle_board_screen.dart';
 
 class PuzzleSettingsScreen extends StatefulWidget {
   const PuzzleSettingsScreen({
@@ -22,7 +23,7 @@ class PuzzleSettingsScreen extends StatefulWidget {
   final XFile photo;
   final int lives;
   final int defaultPieceCount;
-  final Future<void> Function(int)? onStart;
+  final Future<ArchiveEntry> Function(int)? onStart;
   final ArchiveEntry? archivedAssembly;
   final PuzzlePalette palette;
 
@@ -59,16 +60,14 @@ class _PuzzleSettingsScreenState extends State<PuzzleSettingsScreen> {
     if (_isStarting) return;
     setState(() => _isStarting = true);
     try {
-      final ratio = await _photoRatio;
+      await _photoRatio;
+      final assembly = widget.archivedAssembly ??
+          await widget.onStart!(_availableCounts[_pieceCountIndex]);
       if (!mounted) return;
-      if (!_supportsRatio(ratio)) {
-        _showMessage('Выберите фото с пропорциями до 2:1.');
-        return;
-      }
-      await widget.onStart!(_pieceCounts[_pieceCountIndex]);
-      if (!mounted) return;
-      _showMessage('Новая сборка сохранена в архиве.');
-      Navigator.of(context).pop();
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => PuzzleBoardScreen(assembly: assembly)),
+      );
+      if (mounted) Navigator.of(context).pop();
     } on NoLivesException {
       if (mounted) _showMessage('Новая жизнь восстановится в течение 10 минут.');
     } on Exception {
@@ -173,48 +172,70 @@ class _PuzzleSettingsScreenState extends State<PuzzleSettingsScreen> {
               style: _headingStyle.copyWith(fontSize: 20),
               textAlign: TextAlign.center,
             ),
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackGap: 0,
-                disabledActiveTrackColor: _sliderTrack,
-                disabledInactiveTrackColor: _sliderTrack,
-                thumbShape: SliderComponentShape.noThumb,
-                overlayShape: SliderComponentShape.noOverlay,
-                tickMarkShape: SliderTickMarkShape.noTickMark,
-              ),
-              child: Slider(
-                min: 0,
-                max: (_availableCounts.length - 1).toDouble(),
-                divisions: _availableCounts.length - 1,
-                value: _pieceCountIndex.toDouble(),
-                semanticFormatterCallback: (value) =>
-                    'Деталей: ${_availableCounts[value.round()]}',
-                activeColor: _sliderTrack,
-                inactiveColor: _sliderTrack,
-                onChanged: widget.archivedAssembly != null ? null : (value) {
-                  setState(() => _pieceCountIndex = value.round());
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  for (final (index, count) in _availableCounts.indexed)
-                    Expanded(
-                      child: Text(
-                        '$count',
-                        textAlign: TextAlign.center,
-                        style: _headingStyle.copyWith(
-                          fontSize: 20,
-                          color: index == _pieceCountIndex
-                              ? const Color(0xFF134697)
-                              : _sliderGray,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final halfLabelWidth =
+                    constraints.maxWidth / (2 * _availableCounts.length);
+                return Column(
+                  children: [
+                    SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackGap: 0,
+                        trackHeight: 6,
+                        trackShape: const RectangularSliderTrackShape(),
+                        activeTrackColor: _sliderTrack,
+                        inactiveTrackColor: _sliderTrack,
+                        disabledActiveTrackColor: _sliderTrack,
+                        disabledInactiveTrackColor: _sliderTrack,
+                        disabledThumbColor: const Color(0x806C7373),
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 9,
+                          disabledThumbRadius: 3,
+                          elevation: 1,
+                          pressedElevation: 1,
                         ),
+                        overlayShape: SliderComponentShape.noOverlay,
+                        tickMarkShape: SliderTickMarkShape.noTickMark,
+                      ),
+                      child: Slider(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: halfLabelWidth,
+                          vertical: 12,
+                        ),
+                        thumbColor: Colors.white,
+                        min: 0,
+                        max: (_availableCounts.length - 1).toDouble(),
+                        divisions: _availableCounts.length - 1,
+                        value: _pieceCountIndex.toDouble(),
+                        semanticFormatterCallback: (value) =>
+                            'Деталей: ${_availableCounts[value.round()]}',
+                        onChanged: widget.archivedAssembly != null
+                            ? null
+                            : (value) {
+                                setState(() => _pieceCountIndex = value.round());
+                              },
                       ),
                     ),
-                ],
-              ),
+                    Row(
+                      children: [
+                        for (final (index, count) in _availableCounts.indexed)
+                          Expanded(
+                            child: Text(
+                              '$count',
+                              textAlign: TextAlign.center,
+                              style: _headingStyle.copyWith(
+                                fontSize: index == _pieceCountIndex ? 24 : 20,
+                                color: index == _pieceCountIndex
+                                    ? const Color(0xFF134697)
+                                    : _sliderGray,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                );
+              },
             ),
             SizedBox(height: spacing),
             if (widget.archivedAssembly case final assembly?) ...[
@@ -231,7 +252,7 @@ class _PuzzleSettingsScreenState extends State<PuzzleSettingsScreen> {
               SizedBox(height: spacing),
             ],
             FilledButton(
-              onPressed: widget.onStart == null || _isStarting ? null : _start,
+              onPressed: (widget.onStart == null && widget.archivedAssembly == null) || _isStarting ? null : _start,
               style: FilledButton.styleFrom(
                 backgroundColor: widget.palette.button,
                 foregroundColor: Colors.white,
@@ -250,8 +271,6 @@ class _PuzzleSettingsScreenState extends State<PuzzleSettingsScreen> {
     );
   }
 }
-
-bool _supportsRatio(double ratio) => ratio >= 0.5 && ratio <= 2;
 
 Future<double> _readAspectRatio(XFile photo) async {
     final buffer = kIsWeb
@@ -294,12 +313,6 @@ class _PhotoPreview extends StatelessWidget {
         final ratio = snapshot.data;
         if (ratio == null) {
           return _message('Не удалось открыть выбранное фото.');
-        }
-        if (!_supportsRatio(ratio)) {
-          return _message(
-            'Фото слишком вытянуто. Выберите другое, где длинная сторона '
-            'не больше короткой более чем в два раза.',
-          );
         }
 
         return AspectRatio(

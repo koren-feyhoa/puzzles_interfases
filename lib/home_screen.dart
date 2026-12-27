@@ -275,16 +275,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 _Archive(
                   entries: _data?.archive,
                   loadFailed: _loadFailed,
-                  onOpen: (entry, palette) => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => PuzzleSettingsScreen(
-                        photo: XFile(entry.photo.path),
-                        lives: _data?.lives ?? 5,
-                        archivedAssembly: entry,
-                        palette: palette,
+                  onOpen: (entry, palette) async {
+                    await Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => PuzzleSettingsScreen(
+                          photo: XFile(entry.photo.path),
+                          lives: _data?.lives ?? 5,
+                          archivedAssembly: entry,
+                          palette: palette,
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                    if (mounted) await _refresh();
+                  },
                 ),
               ],
             ),
