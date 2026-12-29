@@ -10,7 +10,11 @@ import 'classes/piece_rotation.dart';
 import 'game_data.dart';
 
 class PuzzleGameController extends ChangeNotifier {
-  PuzzleGameController(this._assembly, {required double photoRatio})
+  PuzzleGameController(
+    this._assembly, {
+    required double photoRatio,
+    this.onPieceLocked,
+  })
     : board = Board(
         grid: Grid(_assembly.pieceCount, photoRatio, _assembly.layoutSeed),
         seed: _assembly.layoutSeed,
@@ -27,6 +31,7 @@ class PuzzleGameController extends ChangeNotifier {
 
   final ArchiveEntry _assembly;
   final Board board;
+  final VoidCallback? onPieceLocked;
   final Stopwatch _clock = Stopwatch();
   bool _saveFailed = false;
   bool _disposed = false;
@@ -43,14 +48,15 @@ class PuzzleGameController extends ChangeNotifier {
   }
 
   void movePiece(int id, Offset center, Rect photo, Size field) {
-    if (board.movePiece(id, center, photo, field)) _pieceChanged();
+    if (board.movePiece(id, center, photo, field)) _pieceChanged(id);
   }
 
   void rotatePiece(int id, Rect photo, Size field) {
-    if (board.rotatePiece(id, photo, field)) _pieceChanged();
+    if (board.rotatePiece(id, photo, field)) _pieceChanged(id);
   }
 
-  void _pieceChanged() {
+  void _pieceChanged(int id) {
+    if (board.pieceAt(id).isLocked) onPieceLocked?.call();
     if (board.isComplete) _clock.stop();
     notifyListeners();
     unawaited(save());

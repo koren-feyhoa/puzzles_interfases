@@ -13,7 +13,7 @@ class Piece {
   final int id;
   final PieceRotation rotation;
 
-  /// Center as a fraction of the field size. Null means the piece is in the tray.
+
   final Offset? position;
   final int? slotId;
 

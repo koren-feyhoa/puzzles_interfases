@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'game_data.dart';
@@ -21,6 +22,8 @@ class PuzzleBoardScreen extends StatefulWidget {
 class _PuzzleBoardScreenState extends State<PuzzleBoardScreen>
     with WidgetsBindingObserver {
   static const _trayHeight = 100.0;
+  static const _placementSound = 'chponk.mp3';
+  final _player = AudioPlayer()..audioCache = AudioCache(prefix: 'music/');
   final _fieldKey = GlobalKey();
   final _view = TransformationController();
   ui.Image? _image;
@@ -31,6 +34,7 @@ class _PuzzleBoardScreenState extends State<PuzzleBoardScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_player.audioCache.load(_placementSound));
     unawaited(_load());
   }
 
@@ -48,6 +52,7 @@ class _PuzzleBoardScreenState extends State<PuzzleBoardScreen>
         final game = PuzzleGameController(
           widget.assembly,
           photoRatio: image.width / image.height,
+          onPieceLocked: () => unawaited(_player.play(AssetSource(_placementSound))),
         )..addListener(_refresh);
         setState(() {
           _image = image;
@@ -83,6 +88,7 @@ class _PuzzleBoardScreenState extends State<PuzzleBoardScreen>
     WidgetsBinding.instance.removeObserver(this);
     _game?.removeListener(_refresh);
     _game?.dispose();
+    unawaited(_player.dispose());
     _view.dispose();
     _image?.dispose();
     super.dispose();
